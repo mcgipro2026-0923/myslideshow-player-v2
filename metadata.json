@@ -1,0 +1,6 @@
+{
+  "name": "Kumpas — Beat-Synced Slideshow Studio",
+  "description": "Mag-upload ng mga larawan at musika para kusang gumawa ng random, smooth, at beat-synced slideshow na pwede ring i-export bilang video.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
