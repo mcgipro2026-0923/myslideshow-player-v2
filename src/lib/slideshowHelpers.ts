@@ -4,35 +4,40 @@ import type {
   SlideItem,
   TransitionStyle,
 } from '../types/studio';
+import coastGoldenImg from '../assets/images/sample_coast_golden_1798365271186.jpg';
+import manilaRainImg from '../assets/images/sample_manila_rain_1798365272366.jpg';
+import coffeeMorningImg from '../assets/images/sample_coffee_morning_1798365272729.jpg';
+import mountainMistImg from '../assets/images/sample_mountain_mist_1798365273666.jpg';
+import nightLightsImg from '../assets/images/sample_night_lights_1798365273570.jpg';
 
 export const SAMPLE_SLIDES: SlideItem[] = [
   {
     id: 'sample-coast',
-    src: '/src/assets/images/sample_coast_golden_1798365271186.jpg',
+    src: coastGoldenImg,
     name: 'Golden Hour Coastline',
     isSample: true,
   },
   {
     id: 'sample-rain',
-    src: '/src/assets/images/sample_manila_rain_1798365272366.jpg',
+    src: manilaRainImg,
     name: 'Blue Hour Rain',
     isSample: true,
   },
   {
     id: 'sample-coffee',
-    src: '/src/assets/images/sample_coffee_morning_1798365272729.jpg',
+    src: coffeeMorningImg,
     name: 'Morning Coffee Journal',
     isSample: true,
   },
   {
     id: 'sample-mountain',
-    src: '/src/assets/images/sample_mountain_mist_1798365273666.jpg',
+    src: mountainMistImg,
     name: 'Emerald Mountain Mist',
     isSample: true,
   },
   {
     id: 'sample-night',
-    src: '/src/assets/images/sample_night_lights_1798365273570.jpg',
+    src: nightLightsImg,
     name: 'Patio String Lights',
     isSample: true,
   },

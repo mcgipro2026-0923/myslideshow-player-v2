@@ -455,7 +455,7 @@ export default function App() {
           className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B705] rounded-lg"
         >
           <img
-            src="/icon.svg"
+            src="./icon.svg"
             alt="myslideshow player icon"
             className="h-8 w-8 rounded-lg shrink-0"
           />
