@@ -4,9 +4,32 @@ export type TransitionStyle =
   | 'zoom'
   | 'slide'
   | 'dissolve'
-  | 'wipe';
+  | 'wipe'
+  | 'pushup'
+  | 'iris'
+  | 'split'
+  | 'blurfade'
+  | 'rotatezoom'
+  | 'flash';
 
 export type ConcreteTransition = Exclude<TransitionStyle, 'random'>;
+
+export type AnimationStyle =
+  | 'random'
+  | 'zoom'
+  | 'pan'
+  | 'bounce'
+  | 'tilt'
+  | 'still';
+
+export type VisualEffect =
+  | 'none'
+  | 'warm'
+  | 'bw'
+  | 'cool'
+  | 'vintage'
+  | 'dreamy'
+  | 'vivid';
 
 export type SyncMode = 'beat' | 'smooth' | 'dynamic';
 
@@ -15,6 +38,33 @@ export type AspectRatioPreset = '16:9' | '9:16' | '4:5' | '1:1';
 export type FitMode = 'smart' | 'blur' | 'cover';
 
 export type FocusAnchorPreset = 'auto' | 'top' | 'center';
+
+export type DescriptionStyle = 'clean' | 'softbox' | 'minimal';
+
+export type WatermarkPosition =
+  | 'bottom-right'
+  | 'bottom-left'
+  | 'top-right'
+  | 'top-left'
+  | 'center';
+
+export type WatermarkSize = 'sm' | 'md' | 'lg';
+
+export interface DescriptionConfig {
+  enabled: boolean;
+  title: string;
+  subtitle: string;
+  style: DescriptionStyle;
+}
+
+export interface WatermarkConfig {
+  enabled: boolean;
+  text: string;
+  imageSrc: string | null;
+  position: WatermarkPosition;
+  opacity: number; // 0.15..1
+  size: WatermarkSize;
+}
 
 export interface FocusPoint {
   cx: number; // 0..1 normalized horizontal focus center
@@ -45,6 +95,7 @@ export interface KenBurnsMotion {
   endX: number;
   startY: number;
   endY: number;
+  rotationDeg: number;
 }
 
 export interface AudioTrackMeta {
@@ -71,12 +122,18 @@ export interface StudioSettings {
   secondsPerSlide: number;
   transition: TransitionStyle;
   transitionDuration: number; // seconds
+  animationStyle: AnimationStyle;
+  visualEffect: VisualEffect;
+  filmGrain: boolean;
+  lightLeaks: boolean;
   beatIntensity: number; // 0..1
   aspectRatio: AspectRatioPreset;
   fitMode: FitMode;
   focusAnchor: FocusAnchorPreset;
   autoShuffleLoop: boolean;
   kenBurnsEnabled: boolean;
+  description: DescriptionConfig;
+  watermark: WatermarkConfig;
 }
 
 export interface ExportState {

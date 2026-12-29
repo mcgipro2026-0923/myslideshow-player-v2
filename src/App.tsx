@@ -26,12 +26,30 @@ const DEFAULT_SETTINGS: StudioSettings = {
   secondsPerSlide: 3.4,
   transition: 'random',
   transitionDuration: 0.65,
+  animationStyle: 'random',
+  visualEffect: 'none',
+  filmGrain: false,
+  lightLeaks: false,
   beatIntensity: 0.6,
   aspectRatio: '16:9',
   fitMode: 'smart',
   focusAnchor: 'auto',
   autoShuffleLoop: true,
   kenBurnsEnabled: true,
+  description: {
+    enabled: false,
+    title: '',
+    subtitle: '',
+    style: 'clean',
+  },
+  watermark: {
+    enabled: true,
+    text: 'myslideshow player',
+    imageSrc: null,
+    position: 'bottom-right',
+    opacity: 0.65,
+    size: 'md',
+  },
 };
 
 export default function App() {
@@ -318,6 +336,43 @@ export default function App() {
     );
   }, []);
 
+  const handleUploadWatermarkImage = useCallback(
+    (file: File) => {
+      if (!file.type.startsWith('image/')) return;
+      const url = URL.createObjectURL(file);
+      setSettings((prev) => {
+        if (prev.watermark.imageSrc && prev.watermark.imageSrc.startsWith('blob:')) {
+          URL.revokeObjectURL(prev.watermark.imageSrc);
+        }
+        return {
+          ...prev,
+          watermark: {
+            ...prev.watermark,
+            enabled: true,
+            imageSrc: url,
+          },
+        };
+      });
+      showNotice('Naidagdag na ang watermark logo.');
+    },
+    [showNotice]
+  );
+
+  const handleClearWatermarkImage = useCallback(() => {
+    setSettings((prev) => {
+      if (prev.watermark.imageSrc && prev.watermark.imageSrc.startsWith('blob:')) {
+        URL.revokeObjectURL(prev.watermark.imageSrc);
+      }
+      return {
+        ...prev,
+        watermark: {
+          ...prev.watermark,
+          imageSrc: null,
+        },
+      };
+    });
+  }, []);
+
   const finishExportRecording = useCallback(() => {
     if (exportTimerRef.current) {
       window.clearInterval(exportTimerRef.current);
@@ -597,6 +652,8 @@ export default function App() {
             onUploadAudio={(f) => void handleUploadAudio(f)}
             onUseDemoAudio={() => void handleUseDemoAudio()}
             onUpdateSettings={handleUpdateSettings}
+            onUploadWatermarkImage={handleUploadWatermarkImage}
+            onClearWatermarkImage={handleClearWatermarkImage}
             onStartExport={() => void handleStartExport()}
             onCancelExport={finishExportRecording}
           />

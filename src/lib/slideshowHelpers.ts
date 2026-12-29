@@ -1,4 +1,5 @@
 import type {
+  AnimationStyle,
   ConcreteTransition,
   KenBurnsMotion,
   SlideItem,
@@ -49,6 +50,12 @@ export const CONCRETE_TRANSITIONS: ConcreteTransition[] = [
   'slide',
   'dissolve',
   'wipe',
+  'pushup',
+  'iris',
+  'split',
+  'blurfade',
+  'rotatezoom',
+  'flash',
 ];
 
 export function shuffleSlides<T>(items: T[]): T[] {
@@ -75,9 +82,10 @@ export function pickNextTransition(
 
 export function generateKenBurnsMotion(
   enabled: boolean,
-  seedOffset = 0
+  seedOffset = 0,
+  style: AnimationStyle = 'random'
 ): KenBurnsMotion {
-  if (!enabled) {
+  if (!enabled || style === 'still') {
     return {
       startScale: 1.0,
       endScale: 1.0,
@@ -85,70 +93,95 @@ export function generateKenBurnsMotion(
       endX: 0,
       startY: 0,
       endY: 0,
+      rotationDeg: 0,
     };
   }
 
-  const mode = Math.floor((Math.random() + seedOffset) * 6) % 6;
+  let effectiveStyle: AnimationStyle = style;
+  if (style === 'random') {
+    const options: Exclude<AnimationStyle, 'random' | 'still'>[] = [
+      'zoom',
+      'pan',
+      'tilt',
+      'bounce',
+    ];
+    effectiveStyle =
+      options[Math.floor((Math.random() + seedOffset) * options.length) % options.length];
+  }
+
   const subtleZoomIn = 1.02 + Math.random() * 0.025;
   const deeperZoom = 1.08 + Math.random() * 0.035;
   const pan = 0.35 + Math.random() * 0.25;
+  const dir = Math.random() > 0.5 ? 1 : -1;
 
-  switch (mode) {
-    case 0: // Slow push-in drifting right
-      return {
-        startScale: subtleZoomIn,
-        endScale: deeperZoom,
-        startX: -pan * 0.55,
-        endX: pan * 0.55,
-        startY: (Math.random() - 0.5) * 0.16,
-        endY: (Math.random() - 0.5) * 0.16,
-      };
-    case 1: // Slow pull-out drifting left
-      return {
-        startScale: deeperZoom,
-        endScale: subtleZoomIn,
-        startX: pan * 0.5,
-        endX: -pan * 0.5,
-        startY: 0.1,
-        endY: -0.1,
-      };
-    case 2: // Gentle tilt up with slight zoom
-      return {
-        startScale: 1.04,
-        endScale: 1.1,
-        startX: -0.12,
-        endX: 0.12,
-        startY: pan * 0.45,
-        endY: -pan * 0.45,
-      };
-    case 3: // Gentle tilt down pulling out
-      return {
-        startScale: 1.1,
-        endScale: 1.03,
-        startX: 0.12,
-        endX: -0.12,
-        startY: -pan * 0.45,
-        endY: pan * 0.45,
-      };
-    case 4: // Diagonal drift zoom-in
-      return {
-        startScale: 1.02,
-        endScale: 1.1,
-        startX: -pan * 0.45,
-        endX: pan * 0.35,
-        startY: pan * 0.25,
-        endY: -pan * 0.25,
-      };
-    default: // Calm center breathe out
-      return {
-        startScale: 1.09,
-        endScale: 1.02,
-        startX: 0,
-        endX: 0,
-        startY: -0.08,
-        endY: 0.08,
-      };
+  if (effectiveStyle === 'zoom') {
+    return dir > 0
+      ? {
+          startScale: subtleZoomIn,
+          endScale: deeperZoom,
+          startX: 0,
+          endX: 0,
+          startY: 0.05,
+          endY: -0.05,
+          rotationDeg: 0,
+        }
+      : {
+          startScale: deeperZoom,
+          endScale: subtleZoomIn,
+          startX: 0,
+          endX: 0,
+          startY: -0.05,
+          endY: 0.05,
+          rotationDeg: 0,
+        };
   }
+
+  if (effectiveStyle === 'pan') {
+    const horizontal = Math.random() > 0.35;
+    if (horizontal) {
+      return {
+        startScale: 1.07,
+        endScale: 1.07,
+        startX: -pan * dir,
+        endX: pan * dir,
+        startY: 0,
+        endY: 0,
+        rotationDeg: 0,
+      };
+    }
+    return {
+      startScale: 1.07,
+      endScale: 1.07,
+      startX: 0,
+      endX: 0,
+      startY: pan * 0.55 * dir,
+      endY: -pan * 0.55 * dir,
+      rotationDeg: 0,
+    };
+  }
+
+  if (effectiveStyle === 'tilt') {
+    return {
+      startScale: 1.06,
+      endScale: 1.11,
+      startX: -pan * 0.35 * dir,
+      endX: pan * 0.35 * dir,
+      startY: 0.08 * dir,
+      endY: -0.08 * dir,
+      rotationDeg: dir * 1.4,
+    };
+  }
+
+  // 'bounce' (steady slight zoom base; rhythmic bounce applied live from bass energy!)
+  return {
+    startScale: 1.03,
+    endScale: 1.06,
+    startX: -0.1 * dir,
+    endX: 0.1 * dir,
+    startY: 0,
+    endY: 0,
+    rotationDeg: 0,
+  };
 }
 
 export function formatTime(seconds: number): string {
