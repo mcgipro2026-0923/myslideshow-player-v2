@@ -110,10 +110,22 @@ export default function App() {
     if (isPlaying) {
       audioEngine.pause();
       setIsPlaying(false);
-    } else {
+      return;
+    }
+
+    // Unlock Web Audio synchronously inside user gesture (required on iOS Safari / Chrome)
+    audioEngine.unlock();
+    try {
       await audioEngine.play();
       stageRef.current?.resetPlaybackClock();
       setIsPlaying(true);
+
+      if (audioEngine.getAudioState() !== 'running' && !audioEngine.isUsingElementFallback()) {
+        showNotice('Na-block ng browser ang audio — pindutin ulit ang Play o i-unmute ang device.');
+      }
+    } catch {
+      setIsPlaying(false);
+      setAudioError('Hindi ma-play ang audio. Pindutin ulit ang Play o mag-upload ng ibang file.');
     }
   }, [audioEngine, isPlaying, showNotice, slides.length]);
 
@@ -180,15 +192,18 @@ export default function App() {
     async (file: File) => {
       setAudioLoading(true);
       setAudioError(undefined);
+      setIsPlaying(false);
+      setIsMuted(false);
+      audioEngine.setMuted(false);
       try {
         const meta = await audioEngine.loadMediaFile(file);
         setAudioMeta(meta);
         setPlaybackTime(0);
         stageRef.current?.resetPlaybackClock();
         if (meta.sourceType === 'video') {
-          showNotice(`Kinuha ang audio sa video "${meta.name}" (${meta.bpm} BPM).`);
+          showNotice(`Handa na ang audio sa "${meta.name}" — pindutin ang Play.`);
         } else {
-          showNotice(`Na-detect ang ${meta.bpm} BPM sa "${meta.name}".`);
+          showNotice(`Na-detect ang ${meta.bpm} BPM — pindutin ang Play.`);
         }
       } catch {
         setAudioError(
@@ -204,12 +219,15 @@ export default function App() {
   const handleUseDemoAudio = useCallback(async () => {
     setAudioLoading(true);
     setAudioError(undefined);
+    setIsPlaying(false);
+    setIsMuted(false);
+    audioEngine.setMuted(false);
     try {
       const meta = await audioEngine.loadDemoTrack();
       setAudioMeta(meta);
       setPlaybackTime(0);
       stageRef.current?.resetPlaybackClock();
-      showNotice('Bumalik sa Sunset Groove demo beat.');
+      showNotice('Bumalik sa Sunset Groove demo beat — pindutin ang Play.');
     } catch {
       setAudioError('Hindi ma-load ang demo beat.');
     } finally {
@@ -327,6 +345,7 @@ export default function App() {
     }
 
     try {
+      audioEngine.unlock();
       // Restart track from 0:00 so video and audio stay perfectly aligned
       audioEngine.seek(0);
       setPlaybackTime(0);

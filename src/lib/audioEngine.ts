@@ -337,6 +337,18 @@ export function detectBeatsAndBpm(buffer: AudioBuffer): {
   return { beatTimes, bpm: Math.max(68, Math.min(168, bestBpm)) };
 }
 
+function isBufferSilent(buffer: AudioBuffer): boolean {
+  const ch0 = buffer.getChannelData(0);
+  const step = Math.max(1, Math.floor(ch0.length / 2000));
+  let peak = 0;
+  for (let i = 0; i < ch0.length; i += step) {
+    const a = Math.abs(ch0[i]);
+    if (a > peak) peak = a;
+    if (peak > 0.002) return false;
+  }
+  return true;
+}
+
 function generateFallbackWaveform(bars = 110): number[] {
   const out: number[] = [];
   for (let i = 0; i < bars; i++) {
@@ -364,6 +376,7 @@ export class StudioAudioEngine {
   private mediaEl: HTMLVideoElement | null = null;
   private mediaElSource: MediaElementAudioSourceNode | null = null;
   private mediaElUrl: string | null = null;
+  private mediaRoutedToWebAudio = false;
   private mode: 'buffer' | 'element' = 'buffer';
 
   private freqData: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(256));
@@ -378,7 +391,7 @@ export class StudioAudioEngine {
   private avgBassEnergy = 0.25;
 
   private ensureContext(): AudioContext {
-    if (!this.ctx) {
+    if (!this.ctx || this.ctx.state === 'closed') {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -400,8 +413,32 @@ export class StudioAudioEngine {
     return this.ctx;
   }
 
+  /**
+   * Call synchronously inside a user click/tap gesture to reliably unlock
+   * Web Audio on Chrome, Safari, iOS, and mobile WebViews.
+   */
+  public unlock(): void {
+    try {
+      const ctx = this.ensureContext();
+      if (ctx.state === 'suspended') {
+        void ctx.resume();
+      }
+      // Play a tiny 1-sample silent buffer to satisfy iOS Safari hardware unlock
+      const silent = ctx.createBuffer(1, 1, ctx.sampleRate);
+      const node = ctx.createBufferSource();
+      node.buffer = silent;
+      node.connect(ctx.destination);
+      node.start(0);
+    } catch {
+      // Ignore unlock errors on restricted contexts
+    }
+  }
+
+  public getAudioState(): AudioContextState | 'uninitialized' {
+    return this.ctx ? this.ctx.state : 'uninitialized';
+  }
+
   public async loadDemoTrack(): Promise<AudioTrackMeta> {
-    const wasPlaying = this.playing;
     this.cleanupAllSources();
     const buf = await renderDemoTrackBuffer();
     this.mode = 'buffer';
@@ -416,10 +453,6 @@ export class StudioAudioEngine {
       beatTimes.push(t);
     }
     const waveform = extractWaveform(buf, 110);
-
-    if (wasPlaying) {
-      await this.play();
-    }
 
     return {
       name: 'Sunset Groove (Demo Beat)',
@@ -437,7 +470,6 @@ export class StudioAudioEngine {
    * (MP4, MOV, WebM, MKV, M4V) and extracts its audio track for beat syncing.
    */
   public async loadMediaFile(file: File): Promise<AudioTrackMeta> {
-    const wasPlaying = this.playing;
     this.cleanupAllSources();
     const ctx = this.ensureContext();
     const isVideo =
@@ -449,7 +481,7 @@ export class StudioAudioEngine {
     try {
       const arrayBuffer = await file.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
-      if (decoded.duration > 0.1) {
+      if (decoded.duration > 0.1 && !isBufferSilent(decoded)) {
         this.mode = 'buffer';
         this.buffer = decoded;
         this.offset = 0;
@@ -457,10 +489,6 @@ export class StudioAudioEngine {
 
         const { beatTimes, bpm } = detectBeatsAndBpm(decoded);
         const waveform = extractWaveform(decoded, 110);
-
-        if (wasPlaying) {
-          await this.play();
-        }
 
         return {
           name: cleanName,
@@ -477,20 +505,31 @@ export class StudioAudioEngine {
       // Fall through to HTMLVideoElement audio extraction fallback for tricky video containers
     }
 
-    // Fallback path: play media via hidden <video> piped into Web Audio API Analyser
+    // Fallback path: play media via hidden in-DOM <video> element (no crossOrigin on local blob!)
     const url = URL.createObjectURL(file);
     const videoEl = document.createElement('video');
     videoEl.src = url;
-    videoEl.preload = 'metadata';
+    videoEl.preload = 'auto';
     videoEl.playsInline = true;
-    videoEl.crossOrigin = 'anonymous';
+    videoEl.setAttribute('playsinline', '');
+    videoEl.setAttribute('webkit-playsinline', '');
+    videoEl.setAttribute('aria-hidden', 'true');
     videoEl.loop = this.loop;
-    videoEl.muted = false; // Volume controlled by GainNode
+    videoEl.muted = false;
+    videoEl.volume = this.muted ? 0 : this.volume;
+    videoEl.style.position = 'fixed';
+    videoEl.style.width = '1px';
+    videoEl.style.height = '1px';
+    videoEl.style.opacity = '0';
+    videoEl.style.pointerEvents = 'none';
+    videoEl.style.bottom = '0';
+    videoEl.style.left = '0';
+    document.body.appendChild(videoEl);
 
     await new Promise<void>((resolve, reject) => {
       const timeout = window.setTimeout(() => {
         reject(new Error('Timeout loading media metadata'));
-      }, 12000);
+      }, 15000);
 
       videoEl.onloadedmetadata = () => {
         window.clearTimeout(timeout);
@@ -500,20 +539,34 @@ export class StudioAudioEngine {
         window.clearTimeout(timeout);
         reject(new Error('Cannot play media file'));
       };
+      videoEl.load();
     });
 
     if (!Number.isFinite(videoEl.duration) || videoEl.duration <= 0) {
+      videoEl.remove();
       URL.revokeObjectURL(url);
       throw new Error('Empty media duration');
     }
 
-    const elemSource = ctx.createMediaElementSource(videoEl);
-    elemSource.connect(this.gainNode!);
+    // Route through Web Audio API for FFT beat detection + WebM recording whenever possible
+    let routed = false;
+    try {
+      const elemSource = ctx.createMediaElementSource(videoEl);
+      elemSource.connect(this.gainNode!);
+      this.mediaElSource = elemSource;
+      videoEl.volume = 1; // GainNode handles volume/mute when routed
+      routed = true;
+    } catch {
+      // If browser blocks MediaElementSource, let <video> output straight to speakers!
+      this.mediaElSource = null;
+      videoEl.volume = this.muted ? 0 : this.volume;
+      routed = false;
+    }
 
     this.mode = 'element';
     this.mediaEl = videoEl;
-    this.mediaElSource = elemSource;
     this.mediaElUrl = url;
+    this.mediaRoutedToWebAudio = routed;
     this.buffer = null;
     this.offset = 0;
     this.playing = false;
@@ -525,11 +578,6 @@ export class StudioAudioEngine {
       }
     };
 
-    if (wasPlaying) {
-      await this.play();
-    }
-
-    // Real-time beat tracking handles live beats cleanly for streamed video fallback
     const fallbackBpm = 104;
     const step = 60 / fallbackBpm;
     const beatTimes: number[] = [];
@@ -555,18 +603,40 @@ export class StudioAudioEngine {
 
   public async play(): Promise<void> {
     const ctx = this.ensureContext();
+
+    // Ensure GainNode reflects latest volume/mute state immediately
+    if (this.gainNode) {
+      this.gainNode.gain.cancelScheduledValues(ctx.currentTime);
+      this.gainNode.gain.value = this.muted ? 0 : this.volume;
+    }
+
     if (ctx.state === 'suspended') {
-      await ctx.resume();
+      try {
+        await Promise.race([
+          ctx.resume(),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+        ]);
+      } catch {
+        // Proceed anyway — element fallback may still play
+      }
     }
 
     if (this.mode === 'element' && this.mediaEl) {
       this.mediaEl.loop = this.loop;
+      this.mediaEl.muted = this.muted;
+      if (!this.mediaRoutedToWebAudio) {
+        this.mediaEl.volume = this.muted ? 0 : this.volume;
+      } else {
+        this.mediaEl.volume = 1;
+      }
       await this.mediaEl.play();
       this.playing = true;
       return;
     }
 
-    if (!this.buffer) return;
+    if (!this.buffer) {
+      throw new Error('No audio track loaded');
+    }
     this.stopBufferSource();
 
     const safeOffset =
@@ -586,6 +656,15 @@ export class StudioAudioEngine {
     this.source = src;
     this.startedAt = ctx.currentTime - safeOffset;
     this.playing = true;
+
+    // Warn caller if browser kept AudioContext blocked
+    if (ctx.state !== 'running') {
+      try {
+        await ctx.resume();
+      } catch {
+        // Ignore resume rejection
+      }
+    }
   }
 
   public pause(): void {
@@ -621,22 +700,25 @@ export class StudioAudioEngine {
   public setVolume(value: number): void {
     this.volume = Math.max(0, Math.min(1, value));
     if (this.gainNode && this.ctx) {
-      this.gainNode.gain.setTargetAtTime(
-        this.muted ? 0 : this.volume,
-        this.ctx.currentTime,
-        0.02
-      );
+      this.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.gainNode.gain.value = this.muted ? 0 : this.volume;
+    }
+    if (this.mediaEl && !this.mediaRoutedToWebAudio) {
+      this.mediaEl.volume = this.muted ? 0 : this.volume;
     }
   }
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.gainNode && this.ctx) {
-      this.gainNode.gain.setTargetAtTime(
-        muted ? 0 : this.volume,
-        this.ctx.currentTime,
-        0.02
-      );
+      this.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.gainNode.gain.value = muted ? 0 : this.volume;
+    }
+    if (this.mediaEl) {
+      this.mediaEl.muted = muted;
+      if (!this.mediaRoutedToWebAudio) {
+        this.mediaEl.volume = muted ? 0 : this.volume;
+      }
     }
   }
 
@@ -708,7 +790,6 @@ export class StudioAudioEngine {
     const overall = allSum / (84 * 255);
 
     const now = performance.now();
-    // Track adaptive average bass energy so quiet AND loud tracks detect beats accurately
     this.avgBassEnergy = this.avgBassEnergy * 0.94 + bass * 0.06;
     const delta = bass - this.lastBass;
     this.lastBass = this.lastBass * 0.68 + bass * 0.32;
@@ -740,7 +821,9 @@ export class StudioAudioEngine {
     if (this.mediaEl) {
       this.mediaEl.pause();
       this.mediaEl.onended = null;
-      this.mediaEl.src = '';
+      this.mediaEl.removeAttribute('src');
+      this.mediaEl.load();
+      this.mediaEl.remove();
       this.mediaEl = null;
     }
     if (this.mediaElSource) {
@@ -755,6 +838,7 @@ export class StudioAudioEngine {
       URL.revokeObjectURL(this.mediaElUrl);
       this.mediaElUrl = null;
     }
+    this.mediaRoutedToWebAudio = false;
   }
 
   private cleanupAllSources(): void {
@@ -771,5 +855,8 @@ export class StudioAudioEngine {
       void this.ctx.close();
       this.ctx = null;
     }
+    this.analyser = null;
+    this.gainNode = null;
+    this.mediaStreamDest = null;
   }
 }
