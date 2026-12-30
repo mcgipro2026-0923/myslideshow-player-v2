@@ -12,6 +12,8 @@ import {
 import { WaveformTimeline } from './components/WaveformTimeline';
 import { ControlPanel } from './components/ControlPanel';
 import { PhotoQueue } from './components/PhotoQueue';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import type {
   AudioTrackMeta,
   ExportState,
@@ -569,7 +571,8 @@ export default function App() {
           </button>
         </nav>
 
-        <div className="flex items-center shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <PWAInstallButton />
           <button
             type="button"
             onClick={() => addPhotosInputRef.current?.click()}
@@ -681,6 +684,8 @@ export default function App() {
         <span>myslideshow player · Local browser processing — hindi ina-upload sa server ang mga larawan, audio, at video mo.</span>
         <span className="font-mono text-[#52525B]">Space: Play/Pause · ←/→: Skip · R: Shuffle</span>
       </footer>
+
+      <OfflineIndicator />
     </div>
   );
 }
