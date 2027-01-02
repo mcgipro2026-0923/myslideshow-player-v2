@@ -801,10 +801,19 @@ export const SlideshowStage = React.forwardRef<SlideshowStageHandle, SlideshowSt
     const lastReportedTimeRef = useRef<number>(0);
     const lastSlideTimeRef = useRef<number>(0);
 
+    const [nativeFullscreen, setNativeFullscreen] = useState(false);
+    const [cssFullscreen, setCssFullscreen] = useState(false);
+    const isFullscreen = nativeFullscreen || cssFullscreen;
+    const [controlsVisible, setControlsVisible] = useState(true);
+    const [isDraggingStage, setIsDraggingStage] = useState(false);
+    const hideTimerRef = useRef<number | null>(null);
+
     const propsRef = useRef({
       slides,
       currentIndex,
       isPlaying,
+      isRecording,
+      isFullscreen,
       audioMeta,
       settings,
       onIndexChange,
@@ -815,17 +824,14 @@ export const SlideshowStage = React.forwardRef<SlideshowStageHandle, SlideshowSt
       slides,
       currentIndex,
       isPlaying,
+      isRecording,
+      isFullscreen,
       audioMeta,
       settings,
       onIndexChange,
       onBeatProgress,
       onFocusDetected,
     };
-
-    const [isFullscreen, setIsFullscreen] = useState(false);
-    const [controlsVisible, setControlsVisible] = useState(true);
-    const [isDraggingStage, setIsDraggingStage] = useState(false);
-    const hideTimerRef = useRef<number | null>(null);
 
     const dims = ASPECT_DIMENSIONS[settings.aspectRatio];
 
@@ -940,11 +946,36 @@ export const SlideshowStage = React.forwardRef<SlideshowStageHandle, SlideshowSt
 
     useEffect(() => {
       const handleFsChange = () => {
-        setIsFullscreen(Boolean(document.fullscreenElement));
+        const fsEl =
+          document.fullscreenElement ||
+          (document as Document & { webkitFullscreenElement?: Element | null })
+            .webkitFullscreenElement;
+        setNativeFullscreen(Boolean(fsEl));
       };
       document.addEventListener('fullscreenchange', handleFsChange);
-      return () => document.removeEventListener('fullscreenchange', handleFsChange);
+      document.addEventListener('webkitfullscreenchange', handleFsChange);
+      return () => {
+        document.removeEventListener('fullscreenchange', handleFsChange);
+        document.removeEventListener('webkitfullscreenchange', handleFsChange);
+      };
     }, []);
+
+    // Lock background body scroll while in fullscreen mode (important for mobile/iOS)
+    useEffect(() => {
+      if (!isFullscreen) return;
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape' && cssFullscreen) {
+          setCssFullscreen(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => {
+        document.body.style.overflow = prevOverflow;
+        window.removeEventListener('keydown', onKeyDown);
+      };
+    }, [cssFullscreen, isFullscreen]);
 
     // Main 60fps canvas animation, FX, overlays, and beat-sync scheduler loop
     useEffect(() => {
@@ -957,6 +988,8 @@ export const SlideshowStage = React.forwardRef<SlideshowStageHandle, SlideshowSt
           slides: curSlides,
           currentIndex: curIdx,
           isPlaying: playing,
+          isRecording: recording,
+          isFullscreen: fullscreen,
           audioMeta: meta,
           settings: curSettings,
           onIndexChange: changeIdx,
@@ -974,10 +1007,31 @@ export const SlideshowStage = React.forwardRef<SlideshowStageHandle, SlideshowSt
           return;
         }
 
-        const targetDims = ASPECT_DIMENSIONS[curSettings.aspectRatio];
-        if (canvas.width !== targetDims.width || canvas.height !== targetDims.height) {
-          canvas.width = targetDims.width;
-          canvas.height = targetDims.height;
+        const presetDims = ASPECT_DIMENSIONS[curSettings.aspectRatio];
+        let targetW = presetDims.width;
+        let targetH = presetDims.height;
+
+        // Dynamically match the actual screen size & orientation when fullscreen
+        // (skip while recording so exported video keeps the chosen aspect ratio)
+        if (fullscreen && !recording && typeof window !== 'undefined') {
+          const vw = Math.max(1, containerRef.current?.clientWidth || window.innerWidth);
+          const vh = Math.max(1, containerRef.current?.clientHeight || window.innerHeight);
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          let scaledW = Math.round(vw * dpr);
+          let scaledH = Math.round(vh * dpr);
+          const maxSide = 1920;
+          if (Math.max(scaledW, scaledH) > maxSide) {
+            const ratio = maxSide / Math.max(scaledW, scaledH);
+            scaledW = Math.round(scaledW * ratio);
+            scaledH = Math.round(scaledH * ratio);
+          }
+          targetW = Math.max(320, scaledW);
+          targetH = Math.max(320, scaledH);
+        }
+
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
         }
         const W = canvas.width;
         const H = canvas.height;
@@ -1848,16 +1902,56 @@ export const SlideshowStage = React.forwardRef<SlideshowStageHandle, SlideshowSt
 
     const handleToggleFullscreen = async () => {
       if (!containerRef.current) return;
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      const el = containerRef.current as HTMLDivElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+
+      if (isFullscreen) {
+        setCssFullscreen(false);
+        try {
+          if (document.fullscreenElement) {
+            await document.exitFullscreen();
+          } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+            await doc.webkitExitFullscreen();
+          }
+        } catch {
+          // Already exited CSS fallback
+        }
+        return;
+      }
+
       try {
-        if (!document.fullscreenElement) {
-          await containerRef.current.requestFullscreen();
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+        } else if (el.webkitRequestFullscreen) {
+          await el.webkitRequestFullscreen();
         } else {
-          await document.exitFullscreen();
+          // iPhone Safari & browsers without element fullscreen API
+          setCssFullscreen(true);
         }
       } catch {
-        // Silently ignore if fullscreen blocked in iframe
+        // Fallback smoothly to viewport-fit fullscreen (e.g. inside iframes)
+        setCssFullscreen(true);
       }
     };
+
+    // Keyboard shortcut: F toggles fit-to-screen fullscreen
+    useEffect(() => {
+      const onKey = (e: KeyboardEvent) => {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (e.key.toLowerCase() === 'f') {
+          e.preventDefault();
+          void handleToggleFullscreen();
+        }
+      };
+      window.addEventListener('keydown', onKey);
+      return () => window.removeEventListener('keydown', onKey);
+    });
 
     const handleMouseMove = () => {
       setControlsVisible(true);
@@ -1895,13 +1989,15 @@ export const SlideshowStage = React.forwardRef<SlideshowStageHandle, SlideshowSt
             onDropFiles(e.dataTransfer.files);
           }
         }}
-        className={`relative w-full overflow-hidden rounded-xl bg-[#050506] border border-[#27272A] flex items-center justify-center select-none ${
-          isFullscreen ? 'h-screen w-screen rounded-none border-0' : 'min-h-[340px] sm:min-h-[420px] lg:h-[540px]'
+        className={`overflow-hidden bg-[#050506] flex items-center justify-center select-none ${
+          isFullscreen
+            ? 'fixed inset-0 z-50 h-dvh w-screen rounded-none border-0'
+            : 'relative w-full rounded-xl border border-[#27272A] min-h-[340px] sm:min-h-[420px] lg:h-[540px]'
         }`}
       >
         <div
           className={`relative flex items-center justify-center w-full h-full ${
-            isPortraitStage ? 'py-3' : ''
+            !isFullscreen && isPortraitStage ? 'py-3' : ''
           }`}
         >
           <canvas
@@ -1911,7 +2007,7 @@ export const SlideshowStage = React.forwardRef<SlideshowStageHandle, SlideshowSt
             onClick={onTogglePlay}
             className={`block cursor-pointer transition-opacity duration-200 ${
               isFullscreen
-                ? 'max-h-full max-w-full object-contain'
+                ? 'w-full h-full'
                 : isPortraitStage
                 ? 'h-full max-h-[520px] w-auto rounded-lg'
                 : 'w-full h-full object-contain'
