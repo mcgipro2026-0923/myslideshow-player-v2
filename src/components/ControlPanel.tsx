@@ -59,6 +59,15 @@ const TRANSITION_OPTIONS: { value: TransitionStyle; label: string }[] = [
   { value: 'blurfade', label: 'Blur Fade' },
   { value: 'rotatezoom', label: 'Rotate' },
   { value: 'flash', label: 'Flash' },
+  { value: 'collage', label: 'Collage' },
+  { value: 'polaroid', label: 'Polaroid' },
+  { value: 'filmstrip', label: 'Filmstrip' },
+  { value: 'mosaic', label: 'Mosaic' },
+  { value: 'flip', label: '3D Flip' },
+  { value: 'diamond', label: 'Diamond' },
+  { value: 'curtain', label: 'Curtain' },
+  { value: 'blinds', label: 'Blinds' },
+  { value: 'spin', label: 'Swirl' },
 ];
 
 const ANIMATION_OPTIONS: { value: AnimationStyle; label: string }[] = [
@@ -443,11 +452,14 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 
         {activeTab === 'effects' && (
           <>
-            {/* Transitions (11 + Random) */}
+            {/* Transitions (20 + Random) */}
             <section className="p-5 border-b border-[#27272A]">
-              <h2 className="font-display text-sm font-semibold text-[#F4F4F5] mb-3">
-                Transitions (11 + Random)
+              <h2 className="font-display text-sm font-semibold text-[#F4F4F5] mb-1">
+                Transitions (20 + Random)
               </h2>
+              <p className="text-[11px] text-[#71717A] leading-relaxed mb-3">
+                Kasama ang Collage, Polaroid, Filmstrip, at Mosaic kung saan magsasama-sama ang mga larawan sa iisang page.
+              </p>
 
               <div className="grid grid-cols-3 gap-1.5">
                 {TRANSITION_OPTIONS.map((opt) => {

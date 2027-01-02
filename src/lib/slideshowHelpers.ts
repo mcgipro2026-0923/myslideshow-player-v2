@@ -56,6 +56,15 @@ export const CONCRETE_TRANSITIONS: ConcreteTransition[] = [
   'blurfade',
   'rotatezoom',
   'flash',
+  'collage',
+  'polaroid',
+  'filmstrip',
+  'mosaic',
+  'flip',
+  'diamond',
+  'curtain',
+  'blinds',
+  'spin',
 ];
 
 export function shuffleSlides<T>(items: T[]): T[] {

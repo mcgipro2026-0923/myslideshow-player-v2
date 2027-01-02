@@ -10,7 +10,16 @@ export type TransitionStyle =
   | 'split'
   | 'blurfade'
   | 'rotatezoom'
-  | 'flash';
+  | 'flash'
+  | 'collage'
+  | 'polaroid'
+  | 'filmstrip'
+  | 'mosaic'
+  | 'flip'
+  | 'diamond'
+  | 'curtain'
+  | 'blinds'
+  | 'spin';
 
 export type ConcreteTransition = Exclude<TransitionStyle, 'random'>;
 
